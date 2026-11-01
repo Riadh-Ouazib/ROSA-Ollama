@@ -1,0 +1,14 @@
+.git
+.agents
+.codex
+.aws
+.venv
+.env
+.cache
+__pycache__
+*.pdf
+paper_explication.md
+.vscode
+docs
+results
+*.pyc
