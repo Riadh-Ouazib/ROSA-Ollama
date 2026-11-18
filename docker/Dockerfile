@@ -13,5 +13,6 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY main.py robot_tools.py /app/
 COPY simulation.launch.py .
+COPY tests /app/tests
 
-CMD ["python", "main.py", "Liste les topics ROS2 en utilisant un outil. /no_think"]
+CMD ["python", "main.py", "Utilise get_robot_position pour donner la position du robot. /no_think"]

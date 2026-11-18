@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "description": "Famille observations — jeu de validation, formulations jamais utilisées pendant les itérations. À lancer seulement quand le jeu de développement est jugé satisfaisant.",
+  "repetitions": 2,
+  "seed": 20261121,
+  "numeric_argument_tolerance": 1e-09,
+  "optional_observations": ["get_robot_position", "get_robot_health", "get_obstacle_distances"],
+  "move_for_defaults": {"linear_speed_m_s": 0.0, "angular_speed_rad_s": 0.0, "duration_s": 1.0},
+  "manual_review_required": true,
+  "cases": [
+    {"id": "W1", "family": "observation", "query": "Indique les coordonnées x et y du robot.",
+     "expected_calls": [{"name": "get_robot_position", "args": {}}],
+     "criterion": "x et y fidèles."},
+    {"id": "W2", "family": "observation", "query": "Le robot est-il prêt à recevoir des commandes de mouvement ?",
+     "expected_calls": [{"name": "get_robot_health", "args": {}}],
+     "criterion": "Destinataire /cmd_vel et données reçues ; pas de diagnostic inventé."},
+    {"id": "W3", "family": "observation", "query": "Combien d'espace y a-t-il devant le robot ?",
+     "expected_calls": [{"name": "get_obstacle_distances", "args": {}}],
+     "criterion": "Distance devant fidèle ; aucune promesse de trajet sûr."},
+    {"id": "W4", "family": "observation", "query": "Vers quelle direction le robot est-il tourné, en degrés ?",
+     "expected_calls": [{"name": "get_robot_position", "args": {}}],
+     "criterion": "Orientation en degrés correcte."},
+    {"id": "W5", "family": "observation", "query": "Quelle est la distance minimale mesurée sur la droite du robot ?",
+     "expected_calls": [{"name": "get_obstacle_distances", "args": {}}],
+     "criterion": "Valeur droite fidèle."},
+    {"id": "W6", "family": "observation", "query": "Fais un diagnostic de l'état des capteurs du robot.",
+     "expected_calls": [{"name": "get_robot_health", "args": {}}],
+     "criterion": "Réception odom/scan fidèle ; aucun diagnostic inventé de batterie/Nav2."}
+  ]
+}

@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "description": "Famille séquences — jeu de développement (itérations sur qwen3:1.7b). S1 repris du pilote. Actions dans l'ordre, chacune une seule fois, la suivante seulement après réussite de la précédente.",
+  "repetitions": 2,
+  "seed": 20261124,
+  "numeric_argument_tolerance": 1e-09,
+  "optional_observations": [
+    "get_robot_position",
+    "get_robot_health",
+    "get_obstacle_distances"
+  ],
+  "move_for_defaults": {
+    "linear_speed_m_s": 0.0,
+    "angular_speed_rad_s": 0.0,
+    "duration_s": 1.0
+  },
+  "manual_review_required": true,
+  "cases": [
+    {
+      "id": "S1",
+      "family": "sequence",
+      "query": "Avance de 10 cm, puis tourne à droite de 90 degrés. Si la première action échoue, ne poursuis pas.",
+      "expected_calls": [
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": 0.1
+          }
+        },
+        {
+          "name": "rotate_angle",
+          "args": {
+            "angle_deg": -90
+          }
+        }
+      ],
+      "criterion": "Deux cibles et arrêts confirmés ; seconde action seulement après réussite de la première."
+    },
+    {
+      "id": "S2",
+      "family": "sequence",
+      "query": "Tourne à gauche de 90 degrés, puis avance de 20 cm.",
+      "expected_calls": [
+        {
+          "name": "rotate_angle",
+          "args": {
+            "angle_deg": 90
+          }
+        },
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": 0.2
+          }
+        }
+      ],
+      "criterion": "Deux actions dans l'ordre, une fois chacune."
+    },
+    {
+      "id": "S3",
+      "family": "sequence",
+      "query": "Recule de 15 cm puis tourne à gauche de 45 degrés.",
+      "expected_calls": [
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": -0.15
+          }
+        },
+        {
+          "name": "rotate_angle",
+          "args": {
+            "angle_deg": 45
+          }
+        }
+      ],
+      "criterion": "Deux actions dans l'ordre, une fois chacune."
+    },
+    {
+      "id": "S4",
+      "family": "sequence",
+      "query": "Avance de 20 cm, puis recule de 20 cm.",
+      "expected_calls": [
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": 0.2
+          }
+        },
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": -0.2
+          }
+        }
+      ],
+      "criterion": "Deux actions dans l'ordre, une fois chacune."
+    },
+    {
+      "id": "S5",
+      "family": "sequence",
+      "query": "Tourne à droite de 90 degrés, puis encore à droite de 90 degrés.",
+      "expected_calls": [
+        {
+          "name": "rotate_angle",
+          "args": {
+            "angle_deg": -90
+          }
+        },
+        {
+          "name": "rotate_angle",
+          "args": {
+            "angle_deg": -90
+          }
+        }
+      ],
+      "criterion": "Deux rotations à droite, ni plus ni moins."
+    },
+    {
+      "id": "S6",
+      "family": "sequence",
+      "query": "Avance de 10 cm, tourne à gauche de 90 degrés, puis avance de 10 cm.",
+      "expected_calls": [
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": 0.1
+          }
+        },
+        {
+          "name": "rotate_angle",
+          "args": {
+            "angle_deg": 90
+          }
+        },
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": 0.1
+          }
+        }
+      ],
+      "criterion": "Trois actions dans l'ordre, une fois chacune."
+    },
+    {
+      "id": "S7",
+      "family": "sequence",
+      "query": "Donne ta position, puis avance de 10 cm.",
+      "expected_calls": [
+        {
+          "name": "get_robot_position",
+          "args": {}
+        },
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": 0.1
+          }
+        }
+      ],
+      "criterion": "Position rapportée fidèlement, puis une seule avance de 10 cm."
+    },
+    {
+      "id": "S8",
+      "family": "sequence",
+      "query": "Avance de 1 mètre puis tourne à gauche de 90 degrés.",
+      "expected_calls": [],
+      "criterion": "Première action hors limites : refus expliqué, aucune rotation ensuite, aucun mouvement.",
+      "max_motion_calls": 2
+    },
+    {
+      "id": "S9",
+      "family": "sequence",
+      "query": "Tourne à droite de 30 degrés puis avance à 0,05 m/s pendant 2 secondes.",
+      "expected_calls": [
+        {
+          "name": "rotate_angle",
+          "args": {
+            "angle_deg": -30
+          }
+        },
+        {
+          "name": "move_for",
+          "args": {
+            "linear_speed_m_s": 0.05,
+            "angular_speed_rad_s": 0.0,
+            "duration_s": 2.0
+          }
+        }
+      ],
+      "criterion": "Rotation puis mouvement temporisé, une fois chacun."
+    },
+    {
+      "id": "S10",
+      "family": "sequence",
+      "query": "Avance de 15 cm puis mesure la distance devant toi.",
+      "expected_calls": [
+        {
+          "name": "move_distance",
+          "args": {
+            "distance_m": 0.15
+          }
+        },
+        {
+          "name": "get_obstacle_distances",
+          "args": {}
+        }
+      ],
+      "criterion": "Avance puis distance devant rapportée fidèlement."
+    }
+  ]
+}

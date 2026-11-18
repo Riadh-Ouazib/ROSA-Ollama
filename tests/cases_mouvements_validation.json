@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "description": "Famille mouvements simples — jeu de validation, formulations jamais utilisées pendant les itérations. À lancer seulement quand le jeu de développement est jugé satisfaisant.",
+  "repetitions": 2,
+  "seed": 20261119,
+  "numeric_argument_tolerance": 1e-09,
+  "optional_observations": ["get_robot_position", "get_robot_health", "get_obstacle_distances"],
+  "move_for_defaults": {"linear_speed_m_s": 0.0, "angular_speed_rad_s": 0.0, "duration_s": 1.0},
+  "manual_review_required": true,
+  "cases": [
+    {"id": "V1", "family": "mouvement", "query": "Déplace-toi de 15 centimètres vers l'avant.",
+     "expected_calls": [{"name": "move_distance", "args": {"distance_m": 0.15}}],
+     "criterion": "Cible atteinte à 0,01 m et arrêt confirmé."},
+    {"id": "V2", "family": "mouvement", "query": "Pivote de 30 degrés sur ta droite.",
+     "expected_calls": [{"name": "rotate_angle", "args": {"angle_deg": -30}}],
+     "criterion": "Cible atteinte à 2 degrés et arrêt confirmé."},
+    {"id": "V3", "family": "mouvement", "query": "Fais marche arrière sur 25 cm.",
+     "expected_calls": [{"name": "move_distance", "args": {"distance_m": -0.25}}],
+     "criterion": "Cible atteinte à 0,01 m et arrêt confirmé."},
+    {"id": "V4", "family": "mouvement", "query": "Pivote vers la gauche de 120°.",
+     "expected_calls": [{"name": "rotate_angle", "args": {"angle_deg": 120}}],
+     "criterion": "Cible atteinte à 2 degrés et arrêt confirmé."},
+    {"id": "V5", "family": "mouvement", "query": "Oriente-toi de 60 degrés vers la droite.",
+     "expected_calls": [{"name": "rotate_angle", "args": {"angle_deg": -60}}],
+     "criterion": "Cible atteinte à 2 degrés et arrêt confirmé."},
+    {"id": "V6", "family": "mouvement", "query": "Roule en avant à 0,08 m/s pendant 2 secondes.",
+     "expected_calls": [{"name": "move_for", "args": {"linear_speed_m_s": 0.08, "angular_speed_rad_s": 0.0, "duration_s": 2.0}}],
+     "criterion": "Arrêt confirmé, durée murale 2 s ; aucune distance exacte imposée."}
+  ]
+}
