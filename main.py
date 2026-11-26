@@ -18,6 +18,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_ollama import ChatOllama
+from langchain.agents.output_parsers.tools import ToolAgentAction
 from langchain_core.agents import AgentFinish
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -133,6 +134,32 @@ def sequence_answer(steps):
     return "Déroulé de la demande :\n" + "\n".join(lines)
 
 
+def text_tool_call(text):
+    """Appel d'outil robot écrit en JSON dans la réponse au lieu d'être émis comme appel.
+
+    Le 1.7B le fait avec les exemples de dialogue (O4, O8, O9) : l'outil et les arguments
+    sont bons, seul le format est faux. Renvoie l'action à exécuter, ou None si la
+    réponse n'est pas exactement un tel appel.
+    """
+    body = (text or "").strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", body, flags=re.S)
+    if fenced:
+        body = fenced.group(1)
+    try:
+        call = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(call, dict) or set(call) - {"name", "arguments", "parameters"}:
+        return None
+    name, args = call.get("name"), call.get("arguments", call.get("parameters", {}))
+    if name not in ROBOT_TOOL_NAMES or not isinstance(args, dict):
+        return None
+    call_id = f"texte-{hashlib.sha256(body.encode('utf-8')).hexdigest()[:12]}"
+    return ToolAgentAction(tool=name, tool_input=args, log=text, tool_call_id=call_id,
+                           message_log=[AIMessage(content="", tool_calls=[
+                               {"name": name, "args": args, "id": call_id}])])
+
+
 def tool_sequence_locked():
     """Vrai si le verrou de séquence de robot_tools est armé (sans importer ROS 2)."""
     module = sys.modules.get("robot_tools")
@@ -227,7 +254,7 @@ def ollama_info(base_url, endpoint, body=None):
 
 
 def create_robot_agent(llm, tools, trace=None, catalogue="complet", prompt="rosa",
-                       stop_on_failure=True, sequence_report=True):
+                       stop_on_failure=True, sequence_report=True, repair_text_calls=True):
     """Ajoute les outils robot au catalogue ROSA et journalise le catalogue actif.
 
     catalogue : "complet" (outils ROSA par défaut + robot) ou "robot" (outils robot seuls).
@@ -236,6 +263,8 @@ def create_robot_agent(llm, tools, trace=None, catalogue="complet", prompt="rosa
     les comptes rendus calculés par les outils (au lieu de laisser le modèle poursuivre).
     sequence_report : si au moins deux outils ont été appelés, la réponse finale est le
     déroulé des comptes rendus, composé par le code.
+    repair_text_calls : si la réponse finale est exactement un appel JSON vers un outil
+    robot, l'exécuter comme un vrai appel (mêmes limites, verrou et arrêt sur échec).
     """
     from rosa import ROSA
 
@@ -286,13 +315,24 @@ def create_robot_agent(llm, tools, trace=None, catalogue="complet", prompt="rosa
 
         def _get_executor(self, verbose):
             executor = super()._get_executor(verbose)
-            if stop_on_failure:
+            if stop_on_failure or repair_text_calls:
                 class StopOnFailure(type(executor)):
                     def _take_next_step(self, name_to_tool_map, color_mapping, inputs,
                                         intermediate_steps, run_manager=None):
                         output = super()._take_next_step(name_to_tool_map, color_mapping, inputs,
                                                          intermediate_steps, run_manager)
-                        if isinstance(output, list) and any(failed_motion(s) for s in output):
+                        action = (text_tool_call(output.return_values.get("output"))
+                                  if repair_text_calls and isinstance(output, AgentFinish) else None)
+                        if action:
+                            if trace:
+                                trace.event("text_tool_call_repaired", tool=action.tool,
+                                            args=action.tool_input, text=action.log)
+                            step = self._perform_agent_action(
+                                name_to_tool_map, color_mapping, action, run_manager)
+                            # Même forme que _consume_next_step : (action, observation).
+                            output = [(step.action, step.observation)]
+                        if (stop_on_failure and isinstance(output, list)
+                                and any(failed_motion(s) for s in output)):
                             answer = failure_answer(list(intermediate_steps) + list(output))
                             if trace:
                                 trace.event("deterministic_finish", answer=answer)

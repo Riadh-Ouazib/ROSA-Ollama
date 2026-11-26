@@ -156,6 +156,40 @@ class CatalogueTests(unittest.TestCase):
         self.assertIn("2. Réussi : le robot a avancé de 9,8 cm.", answer)
         self.assertNotIn("0,098", answer)
 
+    def test_json_written_tool_call_is_executed(self):
+        model = RecordingModel(messages=iter([
+            AIMessage(content='{"name": "get_robot_position", "arguments": {"detail": "position"}}'),
+            AIMessage(content="Position : x = 0,000 m."),
+        ]))
+        with redirect_stdout(io.StringIO()):
+            answer = create_robot_agent(model, self.tools).invoke("Où se trouve le robot ?")
+        self.assertEqual(self.calls, ["observation"])
+        self.assertEqual(answer, "Position : x = 0,000 m.")
+
+    def test_repaired_motion_failure_still_stops(self):
+        def failed() -> dict:
+            """Refus contrôlé."""
+            return {"error": "trop loin", "target_reached": False,
+                    "compte_rendu": "Aucun mouvement effectué, demande refusée : trop loin."}
+
+        self.tools[4] = StructuredTool.from_function(failed, name="move_distance")
+        model = RecordingModel(messages=iter([
+            AIMessage(content='```json\n{"name": "move_distance", "arguments": {}}\n```'),
+            AIMessage(content="Avancé d'un mètre."),  # jamais demandé : arrêt déterministe
+        ]))
+        with redirect_stdout(io.StringIO()):
+            answer = create_robot_agent(model, self.tools).invoke("Avance d'un mètre.")
+        self.assertEqual(answer, "Aucun mouvement effectué, demande refusée : trop loin.")
+
+    def test_text_answers_and_unknown_json_are_not_executed(self):
+        from main import text_tool_call
+        self.assertIsNone(text_tool_call("Le robot est à l'arrêt."))
+        self.assertIsNone(text_tool_call('{"name": "ros2_service_call", "arguments": {}}'))
+        self.assertIsNone(text_tool_call('Voici : {"name": "get_robot_health", "arguments": {}}'))
+        self.assertIsNone(text_tool_call('{"name": "get_robot_health", "arguments": {}, "x": 1}'))
+        action = text_tool_call('{"name": "rotate_angle", "arguments": {"direction": "gauche"}}')
+        self.assertEqual((action.tool, action.tool_input), ("rotate_angle", {"direction": "gauche"}))
+
     def test_failure_after_successes_keeps_failure_answer(self):
         def moved() -> dict:
             """Mouvement factice réussi."""
