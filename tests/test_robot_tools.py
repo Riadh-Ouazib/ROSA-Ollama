@@ -381,6 +381,32 @@ class TargetMovementTests(unittest.TestCase):
                 fresh(tools.rotate_angle, {"direction": "haut", "angle_deg": 90})
             move.assert_not_called()
 
+    def test_missing_values_ask_a_question_without_moving(self):
+        with patch.object(tools, "move_to_target") as move, \
+                patch.object(tools, "drive_for") as drive:
+            angle = fresh(tools.rotate_angle, {"direction": "droite"})
+            distance = fresh(tools.move_distance, {"direction": "reculer"})
+            speed = fresh(tools.move_for, {"direction": "gauche", "duration_s": 1})
+            both = fresh(tools.move_for, {"direction": "avancer"})
+            move.assert_not_called()
+            drive.assert_not_called()
+        self.assertEqual(angle["compte_rendu"], "Aucun mouvement effectué : l'angle n'est pas "
+                         "précisé. De combien de degrés dois-je tourner vers la droite ?")
+        self.assertEqual(distance["clarification"], "Sur quelle distance dois-je reculer ?")
+        self.assertIn("la vitesse n'est pas précisée", speed["compte_rendu"])
+        self.assertIn("pivoter vers la gauche ?", speed["compte_rendu"])
+        self.assertIn("la vitesse et la durée ne sont pas précisées", both["compte_rendu"])
+        for result in (angle, distance, speed, both):
+            self.assertIs(result["target_reached"], False)  # arrêt déterministe : la question est la réponse
+
+    def test_missing_value_arms_sequence_lock(self):
+        tools.reset_sequence()
+        with patch.object(tools, "move_to_target") as move:
+            tools.rotate_angle.invoke({"direction": "gauche"})
+            second = tools.move_distance.invoke({"direction": "avancer", "distance_m": .1})
+            move.assert_not_called()
+        self.assertTrue(second["compte_rendu"].startswith("Aucun mouvement effectué"))
+
 
 if __name__ == "__main__":
     unittest.main()

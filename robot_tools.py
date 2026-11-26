@@ -6,7 +6,7 @@ import math
 import os
 import time
 from contextlib import contextmanager
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Optional
 
 import rclpy
 from geometry_msgs.msg import TwistStamped
@@ -344,6 +344,13 @@ def remember(name, result):
     return result
 
 
+# Règle « valeur manquante → demander » (étude etude-clarification, variante R7). Si le
+# modèle appelle quand même l'outil sans la valeur, l'outil pose la question sans bouger.
+VALUE_RULE = (" Uniquement une valeur donnée par l'utilisateur : s'il n'en donne pas, "
+              "ne pas appeler l'outil et lui demander la valeur.")
+MOVE_FOR_VERBS = {"avancer": "avancer", "reculer": "reculer",
+                  "gauche": "pivoter vers la gauche", "droite": "pivoter vers la droite"}
+
 SPEED_DIRECTIONS = {"avancer": (1, 0), "reculer": (-1, 0), "gauche": (0, 1), "droite": (0, -1)}
 
 
@@ -352,9 +359,9 @@ def move_for(
     direction: Annotated[Literal["avancer", "reculer", "gauche", "droite"],
                          "Sens demandé : \"avancer\", \"reculer\", ou \"gauche\"/\"droite\" "
                          "pour pivoter sur place."],
-    speed: Annotated[float, "Vitesse, nombre positif : en m/s pour avancer ou reculer "
-                            "(au plus 0,1), en rad/s pour gauche ou droite (au plus 0,5)."],
-    duration_s: Annotated[float, "Durée en secondes, de 0,1 à 3."],
+    speed: Annotated[Optional[float], "Vitesse, nombre positif : en m/s pour avancer ou reculer "
+                     "(au plus 0,1), en rad/s pour gauche ou droite (au plus 0,5)." + VALUE_RULE] = None,
+    duration_s: Annotated[Optional[float], "Durée en secondes, de 0,1 à 3." + VALUE_RULE] = None,
 ) -> dict:
     """Bouge à vitesse constante pendant une durée donnée, puis vérifie l'arrêt.
 
@@ -366,10 +373,18 @@ def move_for(
     Le champ compte_rendu résume le résultat mesuré : le reprendre dans la réponse.
     Ne pas fractionner une demande hors limites.
     En cas d'erreur le robot a pu bouger : ne pas réessayer automatiquement.
+    Sans vitesse ou durée données : ne pas appeler l'outil, demander la valeur manquante.
     """
     blocked = sequence_refusal()
     if blocked:
         return blocked
+    if speed is None or duration_s is None:
+        reason = {(True, True): "la vitesse et la durée ne sont pas précisées",
+                  (True, False): "la vitesse n'est pas précisée",
+                  (False, True): "la durée n'est pas précisée"}[(speed is None, duration_s is None)]
+        return remember("move_for", missing(
+            reason, f"À quelle vitesse et pendant combien de secondes dois-je "
+                    f"{MOVE_FOR_VERBS[direction]} ?"))
     # La direction fait foi : un signe éventuel sur speed est ignoré.
     linear, angular = SPEED_DIRECTIONS[direction]
     limit = 0.1 if linear else 0.5
@@ -421,7 +436,8 @@ TRANSLATION_SIGNS = {"avancer": 1, "reculer": -1}
 def move_distance(
     direction: Annotated[Literal["avancer", "reculer"],
                          "Sens demandé par l'utilisateur : \"avancer\" ou \"reculer\"."],
-    distance_m: Annotated[float, "Distance en mètres, nombre positif de 0,02 à 0,50."],
+    distance_m: Annotated[Optional[float],
+                          "Distance en mètres, nombre positif de 0,02 à 0,50." + VALUE_RULE] = None,
 ) -> dict:
     """Avance ou recule en ligne droite d'une distance en mètres, puis vérifie l'arrêt.
 
@@ -433,10 +449,14 @@ def move_distance(
     Le champ compte_rendu résume le résultat mesuré : le reprendre dans la réponse.
     Aucun évitement d'obstacles. Ne pas fractionner une demande hors limites.
     En cas d'erreur, le robot a pu bouger ; ne pas réessayer automatiquement.
+    Sans distance donnée (« avance ») : ne pas appeler l'outil, demander « Sur quelle distance ? ».
     """
     blocked = sequence_refusal()
     if blocked:
         return blocked
+    if distance_m is None:
+        return remember("move_distance", missing(
+            "la distance n'est pas précisée", f"Sur quelle distance dois-je {direction} ?"))
     # La direction fait foi : un signe éventuel sur distance_m est ignoré.
     problem = out_of_range("la distance", distance_m, 0.02, 0.5, lambda v: f"{fr(v * 100)} cm")
     if problem:
@@ -453,7 +473,8 @@ ROTATION_SIGNS = {"gauche": 1, "droite": -1}
 def rotate_angle(
     direction: Annotated[Literal["gauche", "droite"],
                          "Sens demandé par l'utilisateur : \"gauche\" ou \"droite\"."],
-    angle_deg: Annotated[float, "Angle en degrés, nombre positif de 5 à 180."],
+    angle_deg: Annotated[Optional[float],
+                         "Angle en degrés, nombre positif de 5 à 180." + VALUE_RULE] = None,
 ) -> dict:
     """Tourne sur place vers la gauche ou la droite d'un angle en degrés, puis vérifie l'arrêt.
 
@@ -465,10 +486,14 @@ def rotate_angle(
     Le champ compte_rendu résume le résultat mesuré : le reprendre dans la réponse.
     Aucun évitement d'obstacles. Ne pas fractionner une demande hors limites.
     En cas d'erreur, le robot a pu bouger ; ne pas réessayer automatiquement.
+    Sans angle donné (« tourne à droite ») : ne pas appeler l'outil, demander « De combien de degrés ? ».
     """
     blocked = sequence_refusal()
     if blocked:
         return blocked
+    if angle_deg is None:
+        return remember("rotate_angle", missing(
+            "l'angle n'est pas précisé", f"De combien de degrés dois-je tourner vers la {direction} ?"))
     # La direction fait foi : un signe éventuel sur angle_deg est ignoré.
     problem = out_of_range("l'angle", angle_deg, 5, 180, lambda v: f"{fr(v)}°", e="")
     if problem:
@@ -507,6 +532,12 @@ def refused(message, **fields):
     """
     return {"error": message, **fields,
             "compte_rendu": f"Aucun mouvement effectué, demande refusée : {message}."}
+
+
+def missing(reason, question):
+    """Valeur absente : aucun mouvement, la question est rédigée par le code."""
+    return {"error": reason, "clarification": question, "target_reached": False,
+            "compte_rendu": f"Aucun mouvement effectué : {reason}. {question}"}
 
 
 def stop_sentence(result):

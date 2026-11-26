@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 from langchain_ollama import ChatOllama
 from langchain_core.agents import AgentFinish
 from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 
@@ -62,6 +62,25 @@ FIDELITY_RULES = ("\nQuand un outil renvoie compte_rendu, réponds en reprenant 
 MEASURE_RULES = ("\nDans ta réponse, rapporte seulement ce que les outils ont mesuré ; n'ajoute "
                  "aucune conclusion sur la navigation, la batterie, la sécurité ou l'état général "
                  "du robot.")
+# prompt="dialogue" : prompt court + exemples de conversation équilibrés (une question quand
+# la valeur manque, un vrai appel d'outil quand elle est donnée). Étude etude-clarification,
+# variante R7 : formulations et sens distincts des consignes, sinon le 1.7B les recopie
+# (un exemple « Va en arrière » faisait reculer sur « Avance de 30 cm »).
+DIALOGUE_EXAMPLES = [
+    HumanMessage(content="Pivote vers la gauche."),
+    AIMessage(content="De combien de degrés dois-je pivoter vers la gauche ?"),
+    HumanMessage(content="Déplace-toi en ligne droite."),
+    AIMessage(content="Sur quelle distance, et vers l'avant ou vers l'arrière ?"),
+    HumanMessage(content="Pivote vers la gauche de 30 degrés."),
+    AIMessage(content="", tool_calls=[{"name": "rotate_angle", "id": "exemple-1",
+                                       "args": {"direction": "gauche", "angle_deg": 30}}]),
+    ToolMessage(tool_call_id="exemple-1", content=json.dumps({
+        "target_reached": True, "stop_confirmed": True, "compte_rendu":
+        "Réussi : le robot a tourné vers la gauche de 30,1° (demandé : 30° vers la gauche ; "
+        "écart 0,1°, tolérance 2°). Arrêt confirmé."}, ensure_ascii=False)),
+    AIMessage(content="Réussi : le robot a tourné vers la gauche de 30,1° (demandé : 30°). "
+                      "Arrêt confirmé."),
+]
 
 
 def serializable(value):
@@ -250,11 +269,12 @@ def create_robot_agent(llm, tools, trace=None, catalogue="complet", prompt="rosa
             return catalogue_
 
         def _get_prompts(self, robot_prompts=None):
-            if prompt in ("court", "regles", "fidele", "mesure"):
+            if prompt in ("court", "regles", "fidele", "mesure", "dialogue"):
                 extra = {"court": "", "regles": SIGN_RULES, "fidele": FIDELITY_RULES,
-                         "mesure": MEASURE_RULES}[prompt]
+                         "mesure": MEASURE_RULES, "dialogue": ""}[prompt]
+                examples = DIALOGUE_EXAMPLES if prompt == "dialogue" else []
                 template = ChatPromptTemplate.from_messages([
-                    ("system", SHORT_PROMPT + extra),
+                    ("system", SHORT_PROMPT + extra), *examples,
                     MessagesPlaceholder("chat_history"), ("user", "{input}"),
                     MessagesPlaceholder("agent_scratchpad")])
             else:
@@ -295,13 +315,15 @@ def create_robot_agent(llm, tools, trace=None, catalogue="complet", prompt="rosa
             self.pilot_executor = executor
             return executor
 
-        def invoke(self, query):
+        def invoke(self, query, chat_history=None):
             if trace is None:
                 return super().invoke(query)
             # Hook versionné comme le catalogue. Les callbacks passés à invoke
-            # sont propagés au modèle ET aux outils par LangChain.
+            # sont propagés au modèle ET aux outils par LangChain. L'historique est
+            # tenu par l'appelant (mode conversation), vide pour une consigne isolée.
             result = self.pilot_executor.invoke(
-                {"input": query, "chat_history": []}, config={"callbacks": [trace]})
+                {"input": query, "chat_history": list(chat_history or [])},
+                config={"callbacks": [trace]})
             return result["output"]
 
     return LoggedROSA(ros_version=2, llm=llm, tools=tools,
@@ -329,15 +351,23 @@ class LoggedOutput:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("query", help="Instruction à donner à ROSA")
+    parser.add_argument("query", nargs="*",
+                        help="Instruction(s) à donner à ROSA ; plusieurs = messages successifs "
+                             "d'une même conversation (historique conservé)")
+    parser.add_argument("--interactif", action="store_true",
+                        help="Conversation au clavier après les éventuels messages donnés ; "
+                             "ligne vide ou « quitter » pour finir")
     parser.add_argument("--trace", help="Chemin JSONL, créé sans écrasement")
     parser.add_argument("--case-id", default="diagnostic")
     parser.add_argument("--repetition", type=int, default=0)
     parser.add_argument("--catalogue", choices=["complet", "robot"], default="complet")
-    parser.add_argument("--prompt", choices=["rosa", "court", "regles", "fidele", "mesure"], default="rosa")
+    parser.add_argument("--prompt", choices=["rosa", "court", "regles", "fidele", "mesure", "dialogue"],
+                        default="rosa")
     parser.add_argument("--no-stop-on-failure", action="store_true",
                         help="Laisser le modèle poursuivre après un mouvement refusé ou échoué")
     args = parser.parse_args()
+    if not args.query and not args.interactif:
+        parser.error("donner au moins une instruction, ou --interactif")
     load_dotenv(Path(__file__).with_name(".env"))
 
     directory = Path(__file__).resolve().parent / "results" / "logs"
@@ -347,7 +377,7 @@ def main():
     print(f"Journal : {path}")
     trace = TrialTrace(args.trace or path.with_suffix(".jsonl"))
     trace.event("trial_start", case_id=args.case_id, repetition=args.repetition,
-                query=args.query, text_log=str(path), reference_prompt=REFERENCE_PROMPT,
+                query=" || ".join(args.query), text_log=str(path), reference_prompt=REFERENCE_PROMPT,
                 sources={name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
                          for name in ("main.py", "robot_tools.py", "simulation.launch.py")},
                 versions={name: version(name) for name in
@@ -360,10 +390,10 @@ def main():
             provider = os.getenv("LLM_PROVIDER", "ollama")
             model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b") if provider == "groq" else os.getenv("OLLAMA_MODEL", "qwen3:1.7b")
             print(f"Fournisseur : {provider} ; modèle : {model}")
-            print(f"Consigne : {args.query}\n", flush=True)
+            print(f"Consigne : {' || '.join(args.query)}\n", flush=True)
             try:
                 run_agent(args.query, parser, trace, args.catalogue, args.prompt,
-                          stop_on_failure=not args.no_stop_on_failure)
+                          stop_on_failure=not args.no_stop_on_failure, interactive=args.interactif)
             except BaseException as error:
                 trace.event("trial_error", error=repr(error), traceback=traceback.format_exc())
                 traceback.print_exc(file=logfile)
@@ -428,7 +458,21 @@ def create_llm(trace):
     return TracedOllama(**settings)
 
 
-def run_agent(query, parser, trace, catalogue="complet", prompt="rosa", stop_on_failure=True):
+def user_messages(queries, interactive):
+    """Messages donnés en argument, puis, en mode interactif, saisis au clavier."""
+    yield from queries
+    while interactive:
+        try:
+            text = input("\nVous > ").strip()
+        except EOFError:
+            return
+        if not text or text.lower() in ("quitter", "quit", "exit"):
+            return
+        yield text
+
+
+def run_agent(queries, parser, trace, catalogue="complet", prompt="rosa", stop_on_failure=True,
+              interactive=False):
     if not shutil.which("ros2"):
         parser.exit(1, "ROS2 manque : installer ROS2 et charger son setup.bash avant de lancer ROSA.\n")
     try:
@@ -446,14 +490,21 @@ def run_agent(query, parser, trace, catalogue="complet", prompt="rosa", stop_on_
                                     catalogue=catalogue, prompt=prompt,
                                     stop_on_failure=stop_on_failure)
     trace.event("agent_ready")
-    reset_sequence()  # une consigne = une séquence
-    answer = agent.invoke(query)
-    trace.event("answer", content=answer)
-    if not answer or not answer.strip():
-        raise RuntimeError("ROSA a retourné une réponse vide : exécution à examiner dans le journal.")
-    print(answer)
-    if answer.startswith("An error occurred:"):
-        raise SystemExit(1)
+    history = []
+    for turn, query in enumerate(user_messages(queries, interactive), 1):
+        reset_sequence()  # un message utilisateur = une séquence
+        trace.motion_failed = False
+        if turn > 1:
+            trace.event("turn_start", turn=turn, query=query)
+            print(f"\nVous : {query}", flush=True)
+        answer = agent.invoke(query, history)
+        trace.event("answer", content=answer, turn=turn)
+        if not answer or not answer.strip():
+            raise RuntimeError("ROSA a retourné une réponse vide : exécution à examiner dans le journal.")
+        print(answer, flush=True)
+        if answer.startswith("An error occurred:"):
+            raise SystemExit(1)
+        history += [HumanMessage(content=query), AIMessage(content=answer)]
 
 
 if __name__ == "__main__":

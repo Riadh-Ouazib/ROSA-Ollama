@@ -543,7 +543,7 @@ def main():
     parser.add_argument('--num-predict', type=int, default=1024)
     parser.add_argument('--model', help='Remplace OLLAMA_MODEL du conteneur')
     parser.add_argument('--catalogue', choices=['complet', 'robot'], default='robot')
-    parser.add_argument('--prompt', choices=['rosa', 'court', 'regles', 'fidele', 'mesure'], default='rosa')
+    parser.add_argument('--prompt', choices=['rosa', 'court', 'regles', 'fidele', 'mesure', 'dialogue'], default='rosa')
     parser.add_argument('--pause', type=float, default=0,
                         help='Secondes entre essais, pour respecter les quotas API')
     args = parser.parse_args()
