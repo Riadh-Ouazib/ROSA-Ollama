@@ -479,8 +479,8 @@ def rotate_angle(
     """Tourne sur place vers la gauche ou la droite d'un angle en degrés, puis vérifie l'arrêt.
 
     Recopier le sens demandé dans direction et l'angle, toujours positif, dans
-    angle_deg. Exemples : « tourne à droite de 90 degrés » → direction="droite",
-    angle_deg=90 ; « demi-tour par la gauche » → direction="gauche", angle_deg=180.
+    angle_deg. Exemple : « tourne à droite de 90 degrés » → direction="droite",
+    angle_deg=90.
     Rotation relative à l'orientation actuelle, de 5 à 180 degrés. Demander une
     précision si l'angle manque. Tolérance finale 2 degrés, mesure via /odom.
     Le champ compte_rendu résume le résultat mesuré : le reprendre dans la réponse.
