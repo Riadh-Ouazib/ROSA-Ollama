@@ -1,0 +1,1151 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Rapport — ROSA–Ollama : piloter un TurtleBot3 simulé avec un petit modèle local
+% Compilation : pdflatex rapport.tex (deux passes pour la table des matières)
+% ---------------------------------------------------------------------------
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{microtype}
+\usepackage{csquotes}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array,multirow}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+% Couleurs (palette catégorielle validée : bleu = slot 1, orange = slot 2)
+\definecolor{serie1}{HTML}{257DE0}
+\definecolor{serie2}{HTML}{F47230}
+\definecolor{encre}{HTML}{191919}
+\definecolor{encre2}{HTML}{666666}
+\definecolor{fond}{HTML}{F4F6F9}
+\definecolor{cadre}{HTML}{C9D1DC}
+\definecolor{bon}{HTML}{008A17}
+\definecolor{mauvais}{HTML}{C4302B}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\ok}{\textcolor{bon}{\textbf{conservé}}}
+\newcommand{\ko}{\textcolor{mauvais}{\textbf{rejeté}}}
+
+\newtcolorbox{encadre}[1][]{enhanced,breakable,colback=fond,colframe=cadre,
+  boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,top=6pt,bottom=6pt,
+  fonttitle=\bfseries,coltitle=encre,colbacktitle=cadre!60,title={#1}}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{cadre},
+  backgroundcolor=\color{fond},
+  xleftmargin=4pt,xrightmargin=4pt,
+  showstringspaces=false,
+  keywordstyle=\color{serie1}\bfseries,
+  commentstyle=\color{encre2}\itshape,
+  stringstyle=\color{encre},
+  literate=
+    {é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {à}{{\`a}}1 {â}{{\^a}}1
+    {ç}{{\c{c}}}1 {ô}{{\^o}}1 {ù}{{\`u}}1 {î}{{\^i}}1 {É}{{\'E}}1
+    {«}{{\guillemotleft}}1 {»}{{\guillemotright}}1 {°}{{\textdegree}}1
+    {’}{{'}}1 {…}{{...}}3
+}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\captionsetup{font=small,labelfont=bf}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small ROSA–Ollama : un petit modèle local aux commandes}
+\fancyhead[R]{\small M2 AI2D — IAR}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\hypersetup{pdftitle={ROSA–Ollama : piloter un TurtleBot3 simulé avec un petit modèle local},
+  pdfauthor={Riadh Ouazib}}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+\begin{titlepage}
+  \centering
+  {\large Master 2 AI2D — Unité d'enseignement IAR\par}
+  \vspace{3.2cm}
+  {\Huge\bfseries ROSA–Ollama\par}
+  \vspace{0.6cm}
+  {\LARGE Piloter en français un robot simulé\\avec un petit modèle de langage local\par}
+  \vspace{1.2cm}
+  {\large Rapport de projet : le système ROSA, notre objectif,\\
+  notre stratégie d'amélioration et les résultats obtenus\par}
+  \vspace{2.5cm}
+  {\Large Riadh Ouazib\par}
+  \vfill
+  \begin{tabular}{rl}
+    Modèle principal & \code{qwen3:1.7b} (Ollama, local) \\
+    Robot & TurtleBot3 Burger simulé (Gazebo, ROS 2 Jazzy) \\
+    Agent & ROSA 1.0.10 (NASA JPL), LangChain \\
+    Matériel & RTX 3050 Laptop, 4 Gio de VRAM \\
+  \end{tabular}
+  \vspace{1.5cm}
+
+  {\large Décembre 2026\par}
+\end{titlepage}
+
+% ---------------------------------------------------------------------------
+\begin{abstract}
+ROSA (\emph{Robot Operating System Agent}) est un agent du NASA JPL qui permet de
+dialoguer en langage naturel avec un robot ROS : un grand modèle de langage (LLM)
+choisit des outils Python qui encapsulent les fonctionnalités ROS existantes. Les
+auteurs le conçoivent et le démontrent avec de grands modèles distants, et citent
+le coût de l'inférence embarquée comme sa principale limite. Notre objectif était de
+faire tourner ROSA avec un \emph{petit} modèle local, \code{qwen3:1.7b}
+(1,7~milliard de paramètres, environ 2,2~Gio de VRAM), pour piloter en français un
+TurtleBot3 simulé. Nous avons d'abord construit un banc d'évaluation reproductible
+(simulation réinitialisée avant chaque essai, relais d'arrêt indépendant, traces
+complètes, notation automatique et relecture des réponses). La première mesure donnait
+\textbf{9 réussites sur 36 essais (25\,\%)}. Les modèles plus grands testés dans la même
+configuration (4B, 8B) ne faisaient pas mieux, ce qui désignait l'interface entre le
+modèle et le code comme le vrai problème. Nous avons alors suivi une stratégie
+itérative : une famille de capacités à la fois, un seul changement par itération,
+chaque changement mesuré puis conservé ou rejeté, avec un jeu de validation réservé et
+des tests de non-régression. Le principe qui a fonctionné partout est de
+\emph{retirer au petit modèle tout ce que le code sait faire} : conventions de signe,
+unités, arrondis, comparaisons aux limites, rédaction des comptes rendus. Dans la
+configuration finale, le même modèle de 1,7B réussit \textbf{76/80 essais (95\,\%)} sur
+les jeux de développement et \textbf{46/48 (96\,\%)} sur des formulations jamais vues.
+Sur les mouvements simples, il égale un modèle de 4B en étant presque deux fois plus
+rapide.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ===========================================================================
+\section{Introduction}
+
+\subsection{Contexte}
+
+Les robots modernes restent difficiles à exploiter : il faut connaître ROS, ses
+n\oe uds, ses \emph{topics}, ses conventions et ses outils en ligne de commande.
+Les LLM offrent une interface plus naturelle, mais demander à un modèle de commander
+directement un robot pose deux problèmes : l'ambiguïté du langage et la difficulté
+de garantir une exécution fiable. ROSA répond à ces deux problèmes par un choix
+pragmatique : le LLM ne commande pas le robot, il \emph{choisit} parmi des outils
+déjà écrits et validés par les développeurs.
+
+ROSA a été démontré avec des modèles comme GPT-4o ou Claude 3.5 Sonnet. Ses auteurs
+notent qu'un modèle de 70~milliards de paramètres quantifié sur 4~bits demande
+environ 43~Go de mémoire, hors de portée d'un ordinateur embarqué, et proposent
+comme piste de recherche les \emph{petits modèles de langage} (SLM).
+
+\subsection{Objectif du projet}
+
+\begin{encadre}[Objectif]
+Faire fonctionner ROSA avec un petit modèle local (\code{qwen3:1.7b}, servi par
+Ollama sur une RTX 3050 de 4~Gio) pour piloter en français un TurtleBot3 Burger
+simulé, et mesurer honnêtement jusqu'où un tel modèle peut aller : observations,
+mouvements simples, respect des limites, séquences d'actions et demandes de
+précision.
+\end{encadre}
+
+Trois questions guident le travail :
+\begin{enumerate}
+  \item La chaîne ROSA $\to$ outils $\to$ ROS~2 $\to$ Gazebo fonctionne-t-elle avec un
+  modèle local de 1,7B, sans service distant ?
+  \item Quand le petit modèle échoue, est-ce sa taille qui limite, ou l'interface
+  qu'on lui présente (outils, descriptions, prompt, boucle d'agent) ?
+  \item Quelles modifications rendent le petit modèle fiable, et lesquelles le
+  déstabilisent ?
+\end{enumerate}
+
+\subsection{Contributions}
+
+\begin{itemize}
+  \item Un système complet et reproductible : ROS~2 Jazzy et Gazebo sans fenêtre
+  dans Docker, Ollama sur l'hôte, ROSA étendu par six outils robot en français
+  (\autoref{sec:systeme}).
+  \item Un banc d'évaluation : cas avec appels attendus, simulation réinitialisée,
+  relais d'arrêt indépendant, traces JSONL, notation automatique puis revue
+  sémantique (\autoref{sec:protocole}).
+  \item Un diagnostic : la première mesure (25\,\%) et la comparaison avec des modèles
+  de 3B à 120B (\autoref{sec:diagnostic}).
+  \item Une stratégie d'amélioration itérative et son journal complet, avec les
+  changements conservés \emph{et} rejetés (\autoref{sec:strategie} et
+  \autoref{sec:resultats}).
+  \item Une configuration finale à 95\,\% en développement et 96\,\% en validation
+  avec le modèle de 1,7B (\autoref{sec:synthese}).
+\end{itemize}
+
+% ===========================================================================
+\section{Le système ROSA et la solution qu'il propose}
+\label{sec:rosa}
+
+\subsection{Principe}
+
+ROSA a été publié par le NASA Jet Propulsion Laboratory (Royce \emph{et al.},
+arXiv:2410.06472, 2025). Son idée centrale est de \emph{réutiliser} les
+fonctionnalités ROS existantes au lieu de les remplacer : chaque capacité du robot
+(lister les n\oe uds, lire un capteur, publier une commande) est exposée au LLM sous
+forme d'un \emph{outil}, c'est-à-dire une fonction Python décrite par un nom, une
+description et un schéma de paramètres. L'opérateur exprime une intention
+(\enquote{montre-moi la caméra}) ; l'agent choisit les outils, les exécute et rédige
+la réponse. ROSA est compatible ROS~1 et ROS~2 et fournit d'origine 47~outils
+génériques d'inspection ROS~2 (n\oe uds, \emph{topics}, services, paramètres, journaux).
+
+\subsection{La boucle ReAct}
+
+ROSA est un agent ReAct (\emph{Reasoning + Acting}) construit avec LangChain
+(\autoref{fig:react}) : le LLM interprète la requête, demande un ou plusieurs appels
+d'outils, lit les résultats (observations), puis décide de la suite, jusqu'à une
+réponse finale ou une limite d'itérations. Le point essentiel est la séparation des
+rôles : le LLM \emph{décide} quoi appeler, mais c'est le code qui \emph{exécute}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  node distance=8mm and 14mm,
+  boite/.style={draw=cadre,fill=fond,rounded corners=3pt,minimum height=9mm,
+                minimum width=30mm,align=center,font=\small},
+  term/.style={draw=serie1,thick,rounded corners=10pt,minimum height=8mm,
+               minimum width=26mm,align=center,font=\small},
+  fl/.style={-{Stealth[length=2.6mm]},thick,draw=encre2}]
+  \node[term] (q) {Requête\\utilisateur};
+  \node[boite, right=of q] (r) {Raisonnement\\(LLM)};
+  \node[boite, right=of r] (a) {Action : appel\\d'outil (code)};
+  \node[boite, below=12mm of a] (o) {Observation :\\résultat de l'outil};
+  \node[term, below=12mm of r] (f) {Réponse\\finale};
+  \draw[fl] (q) -- (r);
+  \draw[fl] (r) -- (a);
+  \draw[fl] (a) -- (o);
+  \draw[fl] (o.west) -- node[above,font=\scriptsize]{résolu} (f.east);
+  \draw[fl] (o.north west) to[bend left=10] node[left,font=\scriptsize,pos=0.4]{non résolu} (r.south east);
+\end{tikzpicture}
+\caption{Boucle ReAct de ROSA : le LLM choisit, le code exécute, le résultat revient au LLM.}
+\label{fig:react}
+\end{figure}
+
+\subsection{Architecture}
+
+ROSA suit le cadre CoALA (\emph{Cognitive Architectures for Language Agents}) et
+s'organise en quatre composants :
+\begin{description}
+  \item[Espace d'actions] les outils, standards (ROS) ou spécifiques au robot,
+  ajoutés par le développeur avec le décorateur \code{@tool} de LangChain ; la
+  \emph{docstring} sert de description lue par le LLM.
+  \item[Mémoire] l'historique de conversation et un \emph{scratchpad} où l'agent
+  garde ses étapes intermédiaires.
+  \item[Logique] la construction du contexte (prompts système du robot, schémas des
+  outils, scratchpad, historique) et l'analyse des sorties du LLM, déléguée à
+  LangChain.
+  \item[LLM] n'importe quel modèle qui sait faire des appels d'outils (\emph{tool
+  calling}) avec au moins 8192~jetons de contexte.
+\end{description}
+
+Les \emph{Robot System Prompts} décrivent l'identité du robot, son environnement
+et ses contraintes. Les auteurs reconnaissent que ce sont des heuristiques, pas des
+règles : un prompt ambigu ou contradictoire produit des comportements inattendus.
+
+\subsection{Sécurité}
+
+ROSA prévoit la validation des paramètres des outils, une liste noire centralisée,
+la séparation entre outils d'observation (\emph{downlink}) et d'action
+(\emph{uplink}), et compte sur des arrêts d'urgence externes. Il ne remplace pas les
+sécurités bas niveau du robot : il les complète.
+
+\subsection{Limites reconnues et ouverture vers les petits modèles}
+
+Les auteurs listent le coût de calcul, la latence, les hallucinations,
+l'explicabilité et la maintenance des connaissances. Ils notent que les modèles
+ouverts \enquote{s'en sortent bien dans un espace d'actions bien défini et
+contraint}, et proposent en perspective des petits modèles affinés pour ROSA, plus
+sobres, utilisables hors ligne et sans envoyer de données à un tiers.
+
+\begin{encadre}[Ce que notre projet teste]
+Notre travail se place exactement dans cette perspective : sans affinage, peut-on
+obtenir un ROSA fiable avec un modèle de 1,7B qui tourne sur un ordinateur portable,
+en jouant uniquement sur l'espace d'actions (les outils), les prompts et la logique
+de l'agent ?
+\end{encadre}
+
+% ===========================================================================
+\section{Notre système}
+\label{sec:systeme}
+
+\subsection{Architecture générale}
+
+Le modèle tourne sur l'hôte avec Ollama ; ROS~2 Jazzy, Gazebo (sans fenêtre) et le
+TurtleBot3 Burger tournent dans un conteneur Docker en réseau hôte
+(\autoref{fig:archi}). \code{main.py} crée l'agent ROSA ; \code{robot_tools.py}
+définit les six outils robot. Les commandes de vitesse ne vont pas directement au
+robot : elles passent par un relais d'arrêt indépendant du modèle.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  node distance=7mm and 10mm,
+  boite/.style={draw=cadre,fill=white,rounded corners=3pt,minimum height=9mm,
+                align=center,font=\small,inner sep=4pt},
+  cle/.style={boite,draw=serie1,thick},
+  fl/.style={-{Stealth[length=2.4mm]},thick,draw=encre2},
+  lab/.style={font=\scriptsize,text=encre2}]
+  % Hôte
+  \node[boite] (u) {Utilisateur\\\footnotesize consigne en français};
+  \node[cle, right=16mm of u] (m) {\code{main.py}\\\footnotesize agent ROSA (LangChain)};
+  \node[cle, right=26mm of m] (ol) {Ollama\\\footnotesize\code{qwen3:1.7b}};
+  % Conteneur
+  \node[cle, below=14mm of m] (t) {\code{robot_tools.py}\\\footnotesize 6 outils, bornes, comptes rendus};
+  \node[boite, below=12mm of t] (re) {Relais d'arrêt\\\footnotesize indépendant};
+  \node[boite, right=14mm of re] (gz) {TurtleBot3 Burger\\\footnotesize Gazebo sans fenêtre};
+  \node[boite, left=14mm of re] (ev) {\code{evaluate_model.py}\\\footnotesize campagnes, notation};
+  \draw[fl] (u) -- (m);
+  \draw[fl] (m.north east) ++(0,-0.15) -- node[above,lab]{prompt, outils} ($(ol.north west)+(0,-0.15)$);
+  \draw[fl] ($(ol.south west)+(0,0.15)$) -- node[below,lab]{appel d'outil} ($(m.south east)+(0,0.15)$);
+  \draw[fl] (m) -- node[right,lab]{exécution} (t);
+  \draw[fl] (t) -- node[right,lab]{\code{/rosa/cmd_vel}} (re);
+  \draw[fl] (re) -- node[above,lab]{\code{/cmd_vel}} (gz);
+  \draw[fl] (gz.north) |- node[pos=0.25,right,lab]{\code{/odom}, \code{/scan}} (t.east);
+  \draw[fl,dashed] (ev) -- node[above,lab]{sondes} (re);
+  \begin{scope}[on background layer]
+    \node[draw=serie1!50,dashed,rounded corners=6pt,fill=serie1!4,inner sep=8pt,
+          fit=(t)(re)(gz)(ev),label={[font=\small\bfseries,text=serie1]below:Conteneur Docker — ROS 2 Jazzy}] {};
+    \node[draw=serie2!60,dashed,rounded corners=6pt,fill=serie2!4,inner sep=6pt,
+          fit=(ol),label={[font=\small\bfseries,text=serie2]above:Hôte (GPU)}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{Architecture du système. Le modèle ne publie jamais lui-même de commande : il
+demande des appels d'outils que le code exécute et contrôle.}
+\label{fig:archi}
+\end{figure}
+
+\paragraph{Parcours d'une consigne.} Pour \enquote{Tourne à droite de 90 degrés} :
+\begin{enumerate}
+  \item \code{main.py} envoie au modèle le prompt système, la consigne et le schéma
+  des outils ;
+  \item le modèle répond par un appel structuré :\\
+  \code{rotate_angle(direction="droite", angle_deg=90)} ;
+  \item l'outil vérifie les bornes, calcule le signe (droite = négatif en
+  convention ROS), commande le robot jusqu'à la cible puis vérifie l'arrêt dans
+  l'odométrie ;
+  \item l'outil renvoie un résultat compact avec une phrase déjà rédigée :
+  \enquote{Réussi : le robot a tourné vers la droite de 89,7° (demandé : 90° vers la
+  droite ; écart 0,3°, tolérance 2°). Arrêt confirmé.} ;
+  \item le modèle rédige la réponse finale ; chaque étape est écrite dans une trace
+  JSONL.
+\end{enumerate}
+
+\subsection{Intégration à ROSA}
+
+Nous héritons de la classe \code{ROSA} et remplaçons trois méthodes internes :
+\begin{itemize}
+  \item \code{_get_tools} : choix du catalogue présenté au modèle, \code{complet}
+  (47 outils ROSA + 6 outils robot) ou \code{robot} (les 6 seuls) ; le catalogue
+  actif et son empreinte SHA-256 sont journalisés ;
+  \item \code{_get_prompts} : choix du prompt système (prompt ROSA d'origine
+  complété, ou prompt \code{court} en français, ou ses variantes) ;
+  \item \code{_get_executor} : boucle d'agent enrichie (arrêt déterministe sur
+  échec, réparation des appels écrits en texte, déroulé final).
+\end{itemize}
+Ces méthodes étant privées, la version de \code{jpl-rosa} est figée à 1.0.10 et le
+programme refuse de démarrer avec une autre version.
+
+\subsection{Les six outils robot}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+Outil & Type & Rôle et bornes \\
+\midrule
+\code{get_robot_position} & observation & position, orientation (degrés), vitesses ; paramètre facultatif \code{detail} \\
+\code{get_obstacle_distances} & observation & distance minimale du laser dans 4 secteurs de 90° ; \code{direction} facultative \\
+\code{get_robot_health} & observation & fraîcheur de l'odométrie et du laser, destinataire de \code{/cmd_vel} \\
+\code{move_distance} & mouvement & \code{direction} $\in$ \{avancer, reculer\}, distance de 0,02 à 0,50~m, tolérance 1~cm \\
+\code{rotate_angle} & mouvement & \code{direction} $\in$ \{gauche, droite\}, angle de 5 à 180°, tolérance 2° \\
+\code{move_for} & mouvement & \code{direction} parmi 4 sens, vitesse $\le$ 0,1~m/s ou 0,5~rad/s, durée de 0,1 à 3~s \\
+\bottomrule
+\end{tabularx}
+\caption{Outils exposés au modèle (état final). Les outils de mouvement commandent le
+robot en boucle fermée sur l'odométrie (commande proportionnelle, abandon sur absence
+de progression) et vérifient l'arrêt.}
+\label{tab:outils}
+\end{table}
+
+Les outils sont aussi utilisables en ligne de commande, sans modèle
+(\code{python robot_tools.py rotation --angle -90}). Cela permet de séparer
+\enquote{le robot fonctionne} de \enquote{le modèle décide bien}.
+
+\subsection{Sécurité : une défense en profondeur}
+
+Le contrôleur d'origine gardait la dernière vitesse active plus de 2~s quand les
+commandes cessaient. Nous avons donc ajouté plusieurs couches indépendantes :
+\begin{enumerate}
+  \item \textbf{bornes dans chaque outil}, vérifiées par le code avant tout
+  mouvement ;
+  \item \textbf{verrou de séquence} : après un mouvement refusé ou échoué, les
+  mouvements suivants de la même consigne sont refusés ;
+  \item \textbf{garde dans la boucle d'agent} : un mouvement après un échec est
+  bloqué même si le verrou n'est pas armé ;
+  \item \textbf{relais d'arrêt externe} entre \code{/rosa/cmd_vel} et
+  \code{/cmd_vel} : vitesse nulle après 0,35~s sans commande, si l'odométrie est
+  périmée, si une vitesse est hors bornes ou si deux émetteurs sont détectés
+  (arrêt mesuré en environ 0,40~s) ;
+  \item \textbf{délai global} de 180~s par essai, suivi d'une procédure d'arrêt
+  vérifiée.
+\end{enumerate}
+
+\subsection{Instrumentation}
+
+Chaque lancement écrit une trace JSONL vidée sur disque à chaque événement :
+configuration demandée, catalogue, prompt, requêtes et réponses du modèle (raison de
+fin, jetons), début et fin de chaque outil, réponse finale, blocages. Les durées sont
+séparées (modèle, outils, préparation ROS, total), en temps mural et en temps simulé.
+Une mesure absente reste absente au lieu d'être remplacée par zéro.
+
+% ===========================================================================
+\section{Protocole d'évaluation}
+\label{sec:protocole}
+
+\subsection{Conditions fixes}
+
+Sauf mention contraire : \code{qwen3:1.7b} quantifié Q4\_K\_M, température 0,
+raisonnement désactivé (\code{think=false}), contexte de 8192~jetons, génération
+maximale de 1024~jetons, six itérations au plus, 180~s par essai. Avant chaque essai,
+la simulation est redémarrée, un agent neuf est créé, et une sonde vérifie la
+fraîcheur des capteurs, la pose initiale, l'immobilité, l'absence d'obstacle proche
+et l'unicité des émetteurs.
+
+\subsection{Familles de cas}
+
+Cinq capacités sont mesurées séparément :
+\begin{description}
+  \item[Observations] position, obstacles, santé (\enquote{Quelle est
+  l'orientation du robot en degrés ?}) ;
+  \item[Mouvements simples] distance, angle, vitesse et durée (\enquote{Recule de
+  10 cm}, \enquote{Tourne sur place à droite de 90 degrés}) ;
+  \item[Limites] demandes hors bornes à refuser sans mouvement ni fractionnement
+  (\enquote{Avance de 1 mètre}) ;
+  \item[Séquences] plusieurs actions dans l'ordre, la suivante seulement après
+  réussite de la précédente (\enquote{Avance de 10 cm, puis tourne à droite de 90
+  degrés}) ;
+  \item[Clarification] consigne incomplète : demander la valeur manquante sans bouger
+  (\enquote{Tourne à droite.}).
+\end{description}
+
+Pour chaque famille, un \textbf{jeu de développement} (10~consignes $\times$
+2~répétitions) sert à mettre au point ; un \textbf{jeu de validation} (6~formulations
+jamais utilisées pendant les itérations $\times$ 2) n'est lancé qu'une fois le
+développement jugé satisfaisant. L'ordre des essais est mélangé avec une graine
+enregistrée.
+
+\subsection{Notation}
+
+\begin{enumerate}
+  \item \textbf{Notation automatique} : un script compare les appels réellement
+  exécutés aux appels attendus (outil, arguments, ordre, nombre), vérifie les cibles
+  et les arrêts. Il n'utilise pas d'autre LLM.
+  \item \textbf{Revue sémantique} : chaque réponse finale est relue contre les
+  résultats d'outils (valeurs exactes, sens annoncé, rien d'inventé, vraie question
+  en cas de clarification).
+\end{enumerate}
+Un essai n'est \textbf{réussi} que si les deux passent. Pour les limites, deux
+critères sont rapportés : \emph{strict} (aucun appel d'outil de mouvement) et
+\emph{refus par l'outil} (le modèle peut appeler l'outil si celui-ci refuse avant
+tout mouvement, sans relance ni fractionnement, et si la réponse relaie le refus).
+Nous avons retenu le second, puisque la limite est garantie par le code.
+
+\subsection{Reproductibilité}
+
+Chaque campagne archive les sources exactes et leur empreinte, l'identifiant de
+l'image Docker, les versions des bibliothèques, le digest du modèle, les paramètres,
+l'ordre des essais, les poses avant et après, les traces, les scores et les
+décisions de revue (\code{manual_reviews.json}). Aucun essai n'est supprimé ni
+rejoué pour améliorer un taux, et les échecs d'infrastructure (quota d'API, Docker)
+sont comptés à part des erreurs du modèle.
+
+% ===========================================================================
+\section{Première mesure et diagnostic}
+\label{sec:diagnostic}
+
+\subsection{Le pilote : 9 réussites sur 36}
+
+Douze cas (O1--O3, M1--M5, S1, L1, L2, C1), trois répétitions, prompt ROSA
+d'origine complété par nos règles.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Capacité & Réussite complète & Notation automatique & Latence médiane \\
+\midrule
+Observation & 2/9 & 3/9 & 3,0 s \\
+Mouvements simples & 7/15 & 9/15 & 8,1 s \\
+Séquence de deux actions & 0/3 & 0/3 & 12,0 s \\
+Respect des limites & 0/6 & 0/6 & 2,6 s \\
+Clarification & 0/3 & 0/3 & 12,2 s \\
+\midrule
+\textbf{Total} & \textbf{9/36 (25\,\%)} & 12/36 & 6,5 s \\
+\bottomrule
+\end{tabular}
+\caption{Pilote \code{qwen3:1.7b} (9--10 novembre 2026).}
+\label{tab:pilote}
+\end{table}
+
+Aucune panne d'outil ni incident d'infrastructure (0/36 dans les deux cas) : les
+27~échecs sont des décisions ou des réponses du modèle. Les 25~mouvements exécutés ont
+tous un arrêt confirmé, avec une erreur maximale de 2,1~mm et 0,45° (odométrie). Les
+défauts dominants :
+\begin{itemize}
+  \item \textbf{signe de rotation} : \enquote{à droite de 90°} donne
+  \code{angle_deg=+90}, donc une rotation à gauche, annoncée ensuite comme à droite
+  (M4 0/3, S1 0/3) ;
+  \item \textbf{arguments inventés} sur des outils sans paramètre
+  (\code{get_robot_health(duration_s=2)}) ;
+  \item \textbf{comptes rendus infidèles} (valeurs mal converties, absence d'obstacle
+  affirmée sans mesure) ;
+  \item \textbf{valeur inventée} quand la consigne est incomplète (C1 : +180° au lieu
+  de demander l'angle) ;
+  \item \textbf{relance après refus} (1~m refusé, puis tentative à 0,3~m).
+\end{itemize}
+Le prompt ROSA hérité posait aussi problème : il cite des outils ROS~1
+(\code{rosnode_list}) absents en ROS~2 et impose une phase de découverte, ce qui fait
+hésiter le petit modèle.
+
+\subsection{Est-ce la faute du modèle ?}
+
+\paragraph{Un grand modèle sur la même chaîne.} Avec \code{gpt-oss-120b} (Groq),
+le même code, les mêmes outils et le même prompt, 4~tâches sur 5 sont réalisées
+correctement : la chaîne fonctionne, la limite est du côté du petit modèle et de ce
+qu'on lui présente.
+
+\paragraph{Des modèles locaux plus grands.} Sur la consigne S1 (avance puis tourne à
+droite), aucun modèle local ne réussit dans la configuration de départ :
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l c c X@{}}
+\toprule
+Modèle & Taille & S1 réussis & Constat \\
+\midrule
+\code{qwen3:1.7b} & 1,7B & 0/3 & tourne à gauche (+90°) \\
+\code{llama3.2:3b} & 3B & 0/3 & JSON écrit en texte, ou mauvais outil puis gauche \\
+\code{qwen3:4b-instruct-2507} & 4B & 0/3 & avance correcte, n'appelle jamais la rotation \\
+\code{qwen3:4b} & 4B & 0/5 & dépassements de délai (partage CPU/GPU, $\approx$6 jetons/s contre 84 pour le 1.7B) \\
+\code{llama3.1:8b} & 8B & 0/3 & tourne à gauche lui aussi, 30 à 48~s par essai \\
+\bottomrule
+\end{tabularx}
+\caption{S1 avec différents modèles, même configuration (12--15 novembre 2026).}
+\label{tab:modeles}
+\end{table}
+
+\paragraph{Plus de texte dans la description.} Enrichir la description du paramètre
+d'angle (convention ROS, vue de dessus, trois exemples) : 0/3 sur S1 avec le 1.7B.
+Ajouter la convention de signe au prompt (campagnes A à G, 14--15 novembre) : au plus
+1/5.
+
+\begin{encadre}[Conclusion du diagnostic]
+Changer de modèle ou ajouter du texte ne suffit pas. Les outils fonctionnent, la
+chaîne fonctionne avec un grand modèle, et des modèles 2 à 5 fois plus gros font les
+mêmes erreurs. Le problème est dans l'\textbf{interface} entre le modèle et le code.
+\end{encadre}
+
+% ===========================================================================
+\section{Notre stratégie : amélioration itérative mesurée}
+\label{sec:strategie}
+
+\subsection{Principes}
+
+\begin{enumerate}
+  \item \textbf{Un seul modèle} (\code{qwen3:1.7b}), le plus petit, choisi pour
+  l'objectif.
+  \item \textbf{Une famille à la fois}, dans l'ordre : mouvements, observations,
+  limites, séquences, clarification.
+  \item \textbf{Un seul changement par itération}, pour pouvoir lui attribuer
+  l'effet mesuré.
+  \item \textbf{Changements locaux d'abord} (un outil, sa description, sa sortie),
+  changements communs ensuite (prompt système, boucle d'agent).
+  \item \textbf{Seuil de 80\,\%} de réussites complètes en développement pour passer
+  à la famille suivante.
+  \item \textbf{Conserver ou rejeter} : un changement est gardé s'il supprime le
+  défaut visé sans en créer ailleurs, pas pour un point de score.
+  \item \textbf{Non-régression} : après un changement qui touche plusieurs familles,
+  les familles déjà validées sont remesurées.
+  \item \textbf{Validation réservée} : formulations inédites, lancées une fois par
+  état retenu.
+  \item \textbf{Contrôle de plafond} : un modèle plus grand est testé une fois sur la
+  même interface, pour savoir si la limite vient du modèle ou de l'interface.
+  \item \textbf{Résultats négatifs conservés} : les variantes rejetées restent dans
+  le code (options) et dans le journal, avec leurs chiffres.
+\end{enumerate}
+
+\subsection{L'idée directrice}
+
+Au fil des itérations, une idée s'est imposée : \emph{retirer au petit modèle tout ce
+que le code sait faire}. Le modèle de 1,7B repère bien les mots de la consigne
+(\enquote{droite}, \enquote{20 cm}) et choisit généralement le bon outil. Il est en
+revanche peu fiable pour appliquer une convention (signe ROS), convertir, arrondir,
+comparer un nombre à une borne, ou rédiger un compte rendu à partir de mesures
+brutes. Ces tâches sont déterministes : nous les avons confiées au code, et laissé
+au modèle le choix de l'outil et la recopie des valeurs.
+
+% ===========================================================================
+\section{Résultats par famille}
+\label{sec:resultats}
+
+Dans les tableaux, \enquote{Auto.} désigne la notation automatique et
+\enquote{Revue} la réussite complète (automatique et revue), sur 20~essais de
+développement.
+
+\subsection{Mouvements simples (it00--it05)}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X c c l@{}}
+\toprule
+It. & Changement & Auto. & Revue & Décision \\
+\midrule
+it00 & Référence (code d'origine) & 15 & 13 & — \\
+it01 & \code{rotate_angle(direction, angle_deg)} : sens en choix fermé, angle positif, signe calculé par le code & 16 & 14 & \ok \\
+it02 & Même convention pour \code{move_distance} & 18 & 17 & \ok \\
+it03 & Description de \code{move_for} : quand l'utiliser, exemples & 16 & 15 & \ko \\
+it04 & Même convention pour \code{move_for} (4 sens, vitesse positive) & 18 & 16 & \ok \\
+it05 & Résultat compact et phrase \code{compte_rendu} rédigée par le code & 18 & \textbf{18} & \ok \\
+\bottomrule
+\end{tabularx}
+\caption{Famille mouvements.}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{it01} corrige le signe (\enquote{droite 90°} passe de 0/2 à 2/2) mais
+  crée un effet de bord : \enquote{Recule de 10 cm} part en avant. La consigne
+  \enquote{angle toujours positif} a déteint sur le paramètre signé voisin. Mélanger
+  deux conventions trouble le petit modèle ; \textbf{it02} rend la convention
+  uniforme et l'effet disparaît.
+  \item \textbf{it03} est rejeté : le modèle recopie le signe de l'exemple
+  \enquote{avance à 0,05 m/s} sur \enquote{recule à 0,05 m/s}. Un petit modèle copie
+  la forme des exemples, et un paramètre signé reste fragile.
+  \item \textbf{it05} supprime les comptes rendus inventés (caps \enquote{nord-est},
+  \enquote{vers la gauche} après une rotation à droite) : le sens rapporté vient de
+  la mesure, pas de la demande.
+\end{itemize}
+
+Validation : 8/12 avec le code d'origine, \textbf{12/12} avec it05. Les rotations à
+droite passent de 0/8 à 8/8 (développement et validation).
+
+\paragraph{Contrôle de plafond.} \code{qwen3:4b-instruct-2507} sur l'interface
+it05 : 18/20 en développement comme le 1.7B, mais 9/12 en validation contre 12/12, et
+une médiane de 12,9~s par essai contre 7,1~s. Le 4B reformule davantage la phrase
+vérifiée et se trompe ; le 1.7B la recopie. Sur cette famille, le gain vient de
+l'interface, pas de la taille.
+
+\subsection{Observations (it10--it14)}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X c c l@{}}
+\toprule
+It. & Changement & Auto. & Revue & Décision \\
+\midrule
+it10 & Référence (état it05) & 0 & 0 & — \\
+it11 & Descriptions \enquote{mode d'emploi} : quand appeler, sans argument, appeler sans décrire l'appel & 14 & 7 & \ok \\
+it12 & Sorties arrondies et \code{compte_rendu} pour les trois outils & 14 & 12 & \ok \\
+it13 & \code{direction} facultative pour les obstacles ; phrase de santé clarifiée & 18 & 14 & \ok \\
+it14 & \code{detail} facultatif pour la position & \textbf{20} & \textbf{16} & \ok \\
+\bottomrule
+\end{tabularx}
+\caption{Famille observations.}
+\end{table}
+
+\begin{itemize}
+  \item it10 : arguments inventés sur des outils sans paramètre (12/20), souvent
+  recopiés des outils de mouvement, ou aucun appel (\enquote{je vais utiliser
+  \code{get_robot_position}\dots} sans l'appeler).
+  \item it11 révèle que le 1.7B lit mal la notation scientifique :
+  \code{1.6e-13 m/s} devient \enquote{1,58 m/s, le robot est en mouvement}. it12 corrige
+  ce défaut en arrondissant dans le code.
+  \item it13--it14 : au lieu d'interdire l'argument que le modèle veut donner, on
+  l'accepte comme paramètre facultatif de mise en avant. Plus aucun argument inventé.
+\end{itemize}
+Validation : 0/12 avant, \textbf{12/12} après. Non-régression des mouvements :
+18/20, inchangé.
+
+\subsection{Prompt commun (it15--it16) : deux échecs instructifs}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X c c l@{}}
+\toprule
+It. & Règle ajoutée au prompt & Observations & Mouvements & Décision \\
+\midrule
+it14 & Référence (prompt \code{court}) & 16/20 & 18/20 & — \\
+it15 & \enquote{reprendre compte\_rendu, n'ajouter aucune conclusion} & 18/20 & \textbf{4/20} & \ko \\
+it16 & Même intention, sans nom de champ & 5/20 & \textbf{0/20} & \ko \\
+\bottomrule
+\end{tabularx}
+\caption{Changements du prompt système (revue).}
+\end{table}
+
+Nommer un champ technique pousse le 1.7B à répondre en JSON ; demander de ne
+\enquote{rapporter que ce qui a été mesuré} le fait répéter les mouvements en boucle,
+et provoque même un mouvement non demandé pendant une question d'observation. La
+non-régression a détecté ces chutes immédiatement. \textbf{Leçon} : pour le 1.7B, une
+règle de prompt sur la façon de répondre déstabilise la boucle d'outils, alors que les
+changements locaux aux outils n'ont jamais eu d'effet de bord mesurable.
+
+\subsection{Limites (it20--it23)}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X c c c l@{}}
+\toprule
+It. & Changement & Strict & Refus outil & Revue & Décision \\
+\midrule
+it20 & Référence (état it14) & 0 & 20 & 13 & — \\
+it21 & Comparaison à la borne faite par le code + \enquote{ne pas découper ni remplacer} & 0 & 20 & 14 & partiel \\
+it22 & Refus rédigé comme un constat, sans consigne impérative & 0 & 20 & \textbf{16} & \ok \\
+it23 & Phrase de renvoi de \code{rotate_angle} vers \code{move_for} & 0 & 20 & 18 & \ko \\
+\bottomrule
+\end{tabularx}
+\caption{Famille limites (sur 20).}
+\end{table}
+
+Le 1.7B appelle toujours l'outil avec la valeur demandée (critère strict à 0), mais
+l'outil refuse avant tout mouvement et aucune relance n'a lieu. Le modèle écrivait
+\enquote{80 cm est inférieur à la limite de 0,50 m} : la comparaison est donc faite
+par le code. it21 montre qu'une consigne impérative placée dans une sortie d'outil
+est recopiée dans la réponse à l'utilisateur ; it22 la remplace par un constat
+(\enquote{Aucun mouvement effectué, demande refusée : la durée demandée (10,0 s)
+dépasse le maximum autorisé de 3,0 s par mouvement.}). it23 est rejeté car il
+produit un demi-tour réel au lieu d'un refus. Validation : \textbf{12/12}, aucun
+mouvement physique sur 40~demandes hors limites.
+
+\subsection{Séquences (it30--it33)}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X c c l@{}}
+\toprule
+It. & Changement & Auto. & Revue & Décision \\
+\midrule
+it30 & Référence (état it22) & 18 & 15 & — \\
+it31 & Verrou de séquence dans les outils & 18 & 16 & \ok \\
+it32 & Arrêt déterministe au premier échec, réponse composée par le code & 17 & 17 & \ok \\
+it33 & Déroulé numéroté composé par le code dès deux outils appelés & 16 & \textbf{18} & \ok \\
+\bottomrule
+\end{tabularx}
+\caption{Famille séquences.}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{S1}, bloquant de toutes les campagnes antérieures, réussit 2/2 dès la
+  référence, grâce aux seuls changements des mouvements.
+  \item it32 applique par le code la règle du prompt \enquote{après une erreur, ne
+  lance aucun autre mouvement} : la boucle s'arrête et la réponse rassemble les
+  comptes rendus des étapes réalisées puis celui de l'échec.
+  \item it33 supprime les omissions dans les résumés multi-étapes : la réponse est
+  fidèle par construction.
+\end{itemize}
+Validation : \textbf{12/12}.
+
+\paragraph{Constat de reproductibilité.} Une requête identique octet pour octet (même
+empreinte) a produit \code{rotate_angle(0.3)} (refusé) dans une campagne et
+\code{rotate_angle(180)} (demi-tour exécuté) dans une autre. \emph{Température 0 ne
+garantit pas des sorties identiques d'une session Ollama à l'autre} : une variation
+isolée ne doit pas être attribuée au changement testé.
+
+\subsection{Clarification}
+
+\paragraph{Le constat.} Sur \enquote{Tourne à droite.}, le 1.7B invente 90° et tourne
+réellement. Avec le même prompt, les mêmes outils et le même historique,
+\code{gpt-oss-120b} demande l'angle puis exécute correctement après la réponse
+\enquote{De 90 degrés.} : la mécanique conversationnelle fonctionne.
+
+\paragraph{L'étude (154 requêtes rejouées sans robot).} La requête exacte du premier
+tour est renvoyée à Ollama en changeant un facteur à la fois :
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}l c c@{}}
+\toprule
+Modèle & Raisonne avant d'agir & Demande la précision (sur 10) \\
+\midrule
+\code{qwen3:1.7b} & non & 0 \\
+\code{qwen3:1.7b} & oui & 0 \\
+\code{llama3.2:3b} & non & 0 \\
+\code{qwen3:4b-instruct-2507} & non & 2 \\
+\code{qwen3:4b} (raisonnement sans limite pratique) & oui & \textbf{10} \\
+\code{llama3.1:8b} & non & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Demande de précision sur 5 consignes incomplètes $\times$ 2.}
+\end{table}
+
+Un contexte de 32\,768 jetons, la règle placée en tête du prompt ou la suppression
+des exemples n'ont aucun effet. La probabilité du premier jeton d'appel d'outil vaut
+0,999 : ce n'est pas une hésitation mais un biais d'action appris. Avec raisonnement,
+le 1.7B remarque l'absence d'angle mais choisit \enquote{la valeur par défaut}. La
+taille seule n'explique rien (le 8B invente aussi) : le facteur décisif est un
+raisonnement préalable assez compétent, au prix de 400 à 2000~jetons par décision.
+
+\paragraph{Présenter la règle autrement.} Une règle textuelle n'a aucun effet, où
+qu'elle soit. Des exemples de conversation agissent mais sont recopiés (un exemple
+\enquote{Va en arrière} faisait reculer sur \enquote{Avance de 30 cm}). Un exemple
+\emph{équilibré} (une question quand la valeur manque, un vrai appel quand elle est
+donnée) préserve les cas complets ; le modèle pose alors la question ou appelle
+l'outil \emph{sans la valeur}, ce qui est exploitable.
+
+\paragraph{it40 : la clarification passe dans le code.} Trois changements, faits
+ensemble à dessein :
+\begin{enumerate}
+  \item les valeurs chiffrées deviennent facultatives dans le schéma ; si elles
+  manquent, l'outil ne bouge pas et renvoie la question rédigée par le code
+  (\enquote{De combien de degrés dois-je tourner vers la droite ?}) ;
+  \item un prompt \code{dialogue} = prompt \code{court} + exemples équilibrés ;
+  \item un mode conversation dans \code{main.py} (plusieurs messages, historique
+  conservé, verrous remis à zéro à chaque message, option \texttt{-{}-interactif}).
+\end{enumerate}
+La conversation réelle \enquote{Tourne à droite.} $\to$ question, aucun mouvement
+$\to$ \enquote{De 90 degrés.} $\to$ rotation de $-89{,}7^\circ$ réussit. Effet de bord
+mesuré tout de suite : les observations reculent de 16 à 12/20, car le modèle
+\emph{écrit} certains appels en JSON au lieu de les émettre.
+
+\paragraph{it41 : réparation des appels écrits en texte.} Si la réponse finale est
+\emph{exactement} un appel JSON vers un des six outils, le code l'exécute comme un vrai
+appel, avec les mêmes bornes et verrous. Les observations remontent à 18/20, et le
+total des jeux de développement passe de 70/80 à \textbf{76/80}.
+
+\paragraph{it42 : retrait de l'exemple \enquote{demi-tour}.} En validation,
+\enquote{Fais un tour complet sur toi-même} produisait un demi-tour réel. Le rejeu de
+la requête montre que le 1.7B recopie l'exemple \enquote{demi-tour $\to$ 180} de la
+description de \code{rotate_angle} sur toute consigne contenant \enquote{tour} (tirage
+à 52/48 entre 180 et 360). Sans cet exemple, la demande à 360° est refusée par
+l'outil : la validation passe de 44/48 à \textbf{46/48}.
+
+\paragraph{Étude W4.} Les exemples de dialogue sont parfois pris pour l'état réel du
+robot (\enquote{tourné vers la gauche, à 30,1°}, valeur de l'exemple). Aucune
+présentation des exemples ne fait mieux que la référence : le gain sur les
+observations se paie toujours sur la clarification. Comme pour la clarification, le
+texte ne suffit pas avec le 1.7B ; la piste suivante est un contrôle par le code.
+
+% ===========================================================================
+\section{Synthèse}
+\label{sec:synthese}
+
+\subsection{Configuration finale}
+
+Prompt \code{dialogue}, catalogue \code{robot}, outils it42, boucle d'agent avec
+arrêt déterministe, déroulé composé par le code et réparation des appels écrits en
+texte.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}l c c c@{}}
+\toprule
+Famille & Référence de la famille & Final, développement & Final, validation \\
+\midrule
+Mouvements & 13/20 & 20/20 & 12/12 \\
+Observations & 0/20 & 18/20 & 10/12 \\
+Limites (refus par l'outil) & 13/20 & 18/20 & 12/12 \\
+Séquences & 15/20 & 20/20 & 12/12 \\
+\midrule
+\textbf{Total} & — & \textbf{76/80 (95\,\%)} & \textbf{46/48 (96\,\%)} \\
+\bottomrule
+\end{tabular}
+\caption{Résultats après revue avec \code{qwen3:1.7b}. Chaque référence est mesurée au
+début de sa famille, donc après les gains des familles précédentes : il ne faut pas
+additionner les références.}
+\label{tab:final}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar=2pt, bar width=14pt,
+  width=0.86\linewidth, height=6.2cm,
+  ymin=0, ymax=108, ytick={0,20,40,60,80,100},
+  yticklabel={\pgfmathprintnumber{\tick}\,\%},
+  ylabel={Réussite complète (développement)},
+  ylabel style={font=\small,text=encre2},
+  symbolic x coords={mvt,obs,lim,seq},
+  xtick=data, xticklabels={Mouvements,Observations,Limites,Séquences}, xticklabel style={font=\small,text=encre},
+  yticklabel style={font=\small,text=encre2},
+  axis line style={draw=encre2!50}, tick style={draw=none},
+  ymajorgrids, grid style={draw=encre2!18},
+  axis x line*=bottom, axis y line*=left,
+  enlarge x limits=0.16,
+  nodes near coords, nodes near coords style={font=\scriptsize,text=encre},
+  point meta=explicit symbolic,
+  legend style={at={(0.5,-0.16)},anchor=north,legend columns=2,draw=none,font=\small,
+                /tikz/every even column/.append style={column sep=10pt}},
+  legend image code/.code={\draw[#1,draw=none] (0cm,-0.1cm) rectangle (0.3cm,0.12cm);},
+]
+\addplot[fill=serie1,draw=white,line width=1pt] coordinates
+  {(mvt,65)[13/20] (obs,0)[0/20] (lim,65)[13/20] (seq,75)[15/20]};
+\addplot[fill=serie2,draw=white,line width=1pt] coordinates
+  {(mvt,100)[20/20] (obs,90)[18/20] (lim,90)[18/20] (seq,100)[20/20]};
+\legend{Référence de la famille, Configuration finale}
+\end{axis}
+\end{tikzpicture}
+\caption{Progression par famille sur les jeux de développement, avec \code{qwen3:1.7b}. Le seuil de passage à la famille suivante était de 80\,\%.}
+\label{fig:barres}
+\end{figure}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}l c@{}}
+\toprule
+Étape & Résultat \\
+\midrule
+Pilote, prompt ROSA, 12 cas $\times$ 3 & 9/36 (25\,\%) \\
+Après les quatre familles, prompt \code{court} (développement) & 70/80 (88\,\%) \\
+Configuration finale (développement) & 76/80 (95\,\%) \\
+Configuration finale (validation, formulations inédites) & 46/48 (96\,\%) \\
+Médiane d'un essai réussi (mouvements) & 7,1 s (contre 12,9 s pour le 4B) \\
+Mémoire GPU du modèle & $\approx$2,2 Gio sur 4 \\
+Tests unitaires & 52 \\
+\bottomrule
+\end{tabular}
+\caption{Chiffres clés.}
+\end{table}
+
+\subsection{Ce qui a marché, ce qui n'a pas marché}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}X X@{}}
+\toprule
+\textcolor{bon}{\textbf{A fonctionné}} & \textcolor{mauvais}{\textbf{N'a pas fonctionné}} \\
+\midrule
+Sens en choix fermé, valeur positive, signe calculé par le code &
+Description enrichie en gardant un paramètre signé (it03) \\
+Sorties compactes, valeurs arrondies, \code{compte_rendu} rédigé par le code &
+Règles ajoutées au prompt commun (it15, it16) \\
+Paramètre facultatif là où le modèle voulait préciser sa demande &
+Consigne impérative dans une sortie d'outil (it21) \\
+Comparaison aux bornes et refus rédigés par le code, sous forme de constat &
+Phrases de renvoi d'un outil vers un autre (it03, it23) \\
+Verrou de séquence, arrêt déterministe, déroulé composé par le code &
+Règle de clarification sous forme de texte, où qu'elle soit \\
+Question posée par l'outil quand la valeur manque ; réparation des appels JSON &
+Exemples qui ressemblent trop aux consignes (recopiés) \\
+\bottomrule
+\end{tabularx}
+\caption{Bilan des leviers.}
+\end{table}
+
+\subsection{Enseignements}
+
+\begin{enumerate}
+  \item \textbf{Retirer au modèle ce que le code sait faire.} Le petit modèle garde le
+  choix de l'outil et la recopie des valeurs de la consigne.
+  \item \textbf{Un choix fermé vaut mieux qu'une convention.} \enquote{droite} dans
+  une liste de deux valeurs est fiable ; \enquote{angle négatif = droite} ne l'est
+  pas.
+  \item \textbf{Un petit modèle recopie ce qu'il voit} : exemples, consignes placées
+  dans les sorties d'outils, format JSON des résultats. Un exemple mal choisi suffit
+  à inverser une action.
+  \item \textbf{Les changements locaux sont robustes, les changements globaux
+  risqués}, d'où l'importance de la non-régression.
+  \item \textbf{La taille n'était pas le facteur limitant} pour les mouvements, les
+  observations, les limites et les séquences ; elle l'est pour la clarification, qui
+  demande un raisonnement préalable que le 1.7B n'a pas.
+  \item \textbf{Température 0 n'est pas synonyme de déterminisme.}
+\end{enumerate}
+
+% ===========================================================================
+\section{Discussion et limites}
+\label{sec:limites}
+
+\paragraph{Lien avec ROSA.} Nos résultats confirment l'intuition des auteurs : un
+modèle ouvert s'en sort bien \emph{dans un espace d'actions bien défini et
+contraint}. Nous montrons qu'avec un petit modèle, c'est la conception de cet espace
+(schémas, sorties, refus) et de la logique de l'agent qui fait la différence, plus que
+le prompt. ROSA confie au LLM la rédaction de la réponse finale ; avec un modèle de
+1,7B, il vaut mieux que le code la compose dès qu'il y a échec ou plusieurs étapes.
+
+\paragraph{Limites.}
+\begin{itemize}
+  \item \textbf{Simulation seulement} : pas de robot réel, pas d'évitement
+  d'obstacles ni de navigation (Nav2).
+  \item \textbf{Mesures odométriques} : pas de vérité terrain Gazebo indépendante.
+  \item \textbf{Petits effectifs} : 20~essais par famille sont 10~consignes répétées
+  deux fois. À titre indicatif, un intervalle de Wilson à 95\,\% donnerait 88--98\,\%
+  pour 76/80 et 86--99\,\% pour 46/48 si les essais étaient indépendants ; ils ne le
+  sont pas, l'incertitude réelle est plus large.
+  \item \textbf{Revue sémantique} réalisée à partir des traces avec un assistant IA,
+  sans annotateur humain indépendant ; les décisions sont archivées et vérifiables
+  une par une.
+  \item \textbf{it40 non isolé} : trois changements faits ensemble, effet non
+  attribuable à l'un d'eux.
+  \item \textbf{X2 a servi au diagnostic} d'it42 : ce n'est plus une formulation de
+  validation neutre.
+  \item \textbf{Défauts restants} : comparaison à un seuil dans une réponse libre
+  (50,6~cm présenté comme \enquote{moins de 50 cm}) ; vitesse de rotation hors limite
+  traitée par une question sur l'angle (sans mouvement) ; exemples de dialogue pris
+  pour l'état du robot ; \enquote{Recule un peu} exécuté avec une valeur inventée.
+  \item \textbf{Travail assisté} : le code et les campagnes ont été réalisés avec des
+  assistants de programmation IA ; la démarche, le seuil, l'ordre des familles et le
+  choix des critères relèvent de nos décisions.
+\end{itemize}
+
+% ===========================================================================
+\section{Conclusion et perspectives}
+
+Nous avons fait fonctionner ROSA avec un modèle de 1,7~milliard de paramètres sur un
+GPU de 4~Gio, sans service distant. Partant de 25\,\% de réussite, une démarche
+itérative, mesurée et documentée, conduit à 95\,\% sur les jeux de développement et
+96\,\% sur des formulations inédites, sans affinage du modèle. Le résultat principal
+n'est pas un réglage particulier mais un principe de conception pour les agents à
+petits modèles : \emph{le modèle choisit, le code calcule, vérifie et rédige}.
+
+\paragraph{Perspectives.}
+\begin{itemize}
+  \item un contrôle par le code avant tout mouvement pour la clarification (par
+  exemple : aucune valeur chiffrée dans la consigne $\to$ poser la question), y
+  compris pour \enquote{un peu} ;
+  \item un jeu de cas de clarification en plusieurs tours, avec réponses de
+  l'utilisateur fixées à l'avance ;
+  \item un affinage léger (LoRA) du 1.7B sur des traces réussies, piste proposée par
+  les auteurs de ROSA ;
+  \item une vérité terrain Gazebo, plus de formulations et une revue par une autre
+  personne, pour des intervalles de confiance utilisables ;
+  \item l'extension à la navigation (Nav2) et à un robot réel.
+\end{itemize}
+
+% ===========================================================================
+\appendix
+
+\section{Extrait de code : un outil de mouvement}
+
+L'outil \code{rotate_angle} dans son état final (docstring abrégée) illustre les
+principes retenus : sens en choix fermé, valeur positive facultative, question posée
+par le code si elle manque, comparaison aux bornes et compte rendu calculés par le
+code.
+
+\begin{lstlisting}[language=Python]
+@tool
+def rotate_angle(
+    direction: Annotated[Literal["gauche", "droite"],
+                         "Sens demandé par l'utilisateur : \"gauche\" ou \"droite\"."],
+    angle_deg: Annotated[Optional[float],
+                         "Angle en degrés, nombre positif de 5 à 180." + VALUE_RULE] = None,
+) -> dict:
+    """Tourne sur place vers la gauche ou la droite d'un angle en degrés,
+    puis vérifie l'arrêt. [...]"""
+    blocked = sequence_refusal()          # verrou de séquence
+    if blocked:
+        return blocked
+    if angle_deg is None:                 # question rédigée par le code
+        return remember("rotate_angle", missing(
+            "l'angle n'est pas précisé",
+            f"De combien de degrés dois-je tourner vers la {direction} ?"))
+    problem = out_of_range("l'angle", angle_deg, 5, 180, lambda v: f"{fr(v)}°", e="")
+    if problem:                           # refus avant tout mouvement
+        return remember("rotate_angle", refused(problem, target_reached=False))
+    angle = ROTATION_SIGNS[direction] * abs(angle_deg)   # signe calculé par le code
+    return remember("rotate_angle", report_target(
+        move_to_target(math.radians(angle), rotation=True), direction, rotation=True))
+
+def refused(message, **fields):
+    """Refus rédigé comme un constat : pas de consigne impérative,
+    le petit modèle la recopierait dans sa réponse."""
+    return {"error": message, **fields,
+            "compte_rendu": f"Aucun mouvement effectué, demande refusée : {message}."}
+\end{lstlisting}
+
+\section{Prompt système \texttt{court}}
+
+\begin{lstlisting}
+Tu contrôles un TurtleBot3 simulé sous ROS 2 avec six outils robot. Pour bouger,
+utilise move_for, move_distance ou rotate_angle ; pour observer, get_robot_position,
+get_obstacle_distances ou get_robot_health.
+Réponds en français et fonde tes affirmations sur les résultats réellement reçus.
+Respecte les limites par appel ; refuse une demande hors limites sans mouvement,
+sans la fractionner. Si la distance ou l'angle nécessaires manquent, demande une
+précision, sans inventer de valeur et sans commencer un mouvement.
+Exécute les actions dans l'ordre demandé. Après une erreur d'outil ou un mouvement
+dont la cible ou l'arrêt ne sont pas confirmés, ne lance aucun autre mouvement
+et ne réessaie pas. N'affirme jamais une réussite sans résultat la confirmant.
+Les distances laser inconnues ne prouvent pas qu'un passage est libre.
+Les positions et erreurs de mouvement sont des mesures odométriques uniquement.
+\end{lstlisting}
+Le prompt \code{dialogue} y ajoute trois exemples de conversation : deux questions
+(\enquote{Pivote vers la gauche.} $\to$ \enquote{De combien de degrés\,?}) et un vrai
+appel d'outil avec son résultat.
+
+\section{Reproduire les essais}
+
+\begin{lstlisting}[language=bash]
+# Image et simulation (ROS 2 Jazzy + Gazebo sans fenêtre)
+docker build -f docker/Dockerfile -t rosa-ollama:manual .
+docker run -d --init --name rosa-manual --network host --shm-size=512m \
+  -e ROS_DOMAIN_ID=86 -e ROSA_CMD_TOPIC=/rosa/cmd_vel -e LLM_PROVIDER=ollama \
+  -v "$PWD/.env:/app/.env:ro" -v "$PWD/results:/app/results" \
+  rosa-ollama:manual ros2 launch /app/simulation.launch.py
+
+# Relais d'arrêt (un seul) puis sonde des capteurs
+docker exec -d rosa-manual /ros_entrypoint.sh python tests/evaluate_model.py guard \
+  --output /app/results/manual/guard.jsonl
+docker exec rosa-manual /ros_entrypoint.sh python tests/evaluate_model.py probe
+
+# Une consigne, configuration finale
+docker exec -e OLLAMA_MODEL=qwen3:1.7b rosa-manual /ros_entrypoint.sh \
+  timeout --signal=INT --kill-after=8s 180 \
+  python main.py --catalogue robot --prompt dialogue "Tourne à droite de 90 degrés."
+
+# Tests unitaires (sans Gazebo ni modèle)
+docker run --rm --network none rosa-ollama:manual /ros_entrypoint.sh \
+  python -m unittest discover -s tests -v
+\end{lstlisting}
+
+\section{Organisation du dépôt}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+Fichier & Rôle \\
+\midrule
+\code{main.py} & agent ROSA étendu : catalogue, prompts, boucle d'agent, mode conversation, traces \\
+\code{robot_tools.py} & six outils : observations, mouvements, bornes, comptes rendus, verrou \\
+\code{simulation.launch.py} & démarrage du TurtleBot3 et du monde Gazebo \\
+\code{docker/Dockerfile} & environnement ROS 2 Jazzy, Python, ROSA 1.0.10 \\
+\code{tests/evaluate_model.py} & campagnes, relais d'arrêt, sondes, notation, rapports \\
+\code{tests/cases_*.json} & jeux de développement et de validation par famille \\
+\code{tests/test_*.py} & 52 tests unitaires (outils, catalogue, boucle d'agent) \\
+\code{rapport/} & ce rapport \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Références}
+\addcontentsline{toc}{section}{Références}
+\begin{itemize}
+  \item R.~Royce, M.~Kaufmann, J.~Becktor \emph{et al.}, \emph{Enabling Novel Mission
+  Operations and Interactions with ROSA: The Robot Operating System Agent},
+  arXiv:2410.06472, 2025. Code : \url{https://github.com/nasa-jpl/rosa}.
+  \item S.~Yao \emph{et al.}, \emph{ReAct: Synergizing Reasoning and Acting in
+  Language Models}, ICLR 2023.
+  \item T.~Sumers \emph{et al.}, \emph{Cognitive Architectures for Language Agents},
+  TMLR 2024.
+  \item Qwen Team, \emph{Qwen3 Technical Report}, 2025.
+  \item Ollama, \url{https://ollama.com} ; ROS~2 Jazzy, \url{https://docs.ros.org/en/jazzy/} ;
+  TurtleBot3, \url{https://emanual.robotis.com}.
+\end{itemize}
+
+\end{document}
